@@ -82,10 +82,29 @@ Download `PickCopy-v3-Setup.exe` from the latest build and run it. The installer
 
 Windows 10 or 11 (64-bit). The installer bundles the Microsoft Edge WebView2 bootstrapper, which most Windows 11 machines already have installed.
 
-## Repository layout
+## Codebase map
 
-- `wails-ui/` - the app: `cmd/pickcopy` (Wails app + frontend), `core` (copy engine + tests), `installer` (NSIS scripts)
-- `.github/` - the private Windows qualification suite (run via Actions → Run workflow)
+| Path | What it is |
+| --- | --- |
+| `wails-ui/cmd/pickcopy/` | The app shell: Wails entrypoint (`main.go`), the desktop service bridge (`pickcopyservice.go`), and the frontend |
+| `wails-ui/cmd/pickcopy/frontend/` | The UI layer: hand-written `index.html`, `style.css`, `app.js`, plus `i18n.js` (English/Tamil) and `tour.js` (guided tour); `bindings/` is Wails-generated glue |
+| `wails-ui/core/` | The copy engine: matching, preview planning, no-overwrite copy, ledger, cancel - everything that touches your files |
+| `wails-ui/core/*_test.go` | The engine test suite: parity, cancel, review and commit-path tests run with the race detector on every qualification |
+| `wails-ui/installer/` | The NSIS installer scripts (`project.nsi`, Wails v3 template base) - per-user install, WebView2 bootstrap, credit line |
+| `.github/workflows/` | The CI qualification workflows (v3, v4): build, install, and drive the real app on a Windows runner |
+| `.github/*.ps1`, `.github/tourcdp/` | The qualification kit: PowerShell UI-Automation checks (welcome, pickers, UIA, functional copy, uninstall safety) and CDP screenshot checks (tour, Tamil i18n) |
+
+## Tech stack
+
+| Layer | Technology | Version |
+| --- | --- | --- |
+| Language | Go | 1.26 |
+| Desktop shell | Wails | v3.1.0 |
+| Frontend | HTML + CSS + vanilla JavaScript (no framework), WebView2 runtime | - |
+| Installer | NSIS (Nullsoft Scriptable Install System) | 3.x |
+| CI / qualification | GitHub Actions on `windows-2022`, workflow-dispatch private runs | - |
+| Engine tests | Go `testing` with `-race`, `go vet` | - |
+| UI tests | PowerShell UI Automation + CDP screenshot checks via `playwright-core` | 1.49.1 |
 
 ## License
 
