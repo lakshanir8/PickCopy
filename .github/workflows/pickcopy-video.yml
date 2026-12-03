@@ -26,15 +26,16 @@ jobs:
           $env:CGO_ENABLED='0'
           go build -trimpath -ldflags "-H windowsgui -s -w" -o bin/PickCopy.exe ./cmd/pickcopy
           if($LASTEXITCODE -ne 0){throw 'go build'}
-      - name: NSIS installer (installed on camera by the driver)
+      - name: Default NSIS installer (project.nsi, installed on camera by the driver)
         run: |
           choco install nsis -y --no-progress
           $mk="${env:ProgramFiles(x86)}\NSIS\makensis.exe"
           Invoke-WebRequest -UseBasicParsing -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile installer/MicrosoftEdgeWebview2Setup.exe
           Push-Location installer
+          & $mk "-DARG_WAILS_AMD64_BINARY=..\bin\PickCopy.exe" project.nsi
+          if($LASTEXITCODE -ne 0){throw 'makensis'}
           Pop-Location
-          pwsh installer/build-installer.ps1 -Makensis $mk -ExePath bin\PickCopy.exe -ExtraDefine "ARG_WAILS_AMD64_BINARY=..\bin\PickCopy.exe"
-          if(-not (Test-Path installer/PickCopy-amd64-setup-modern.exe)){ throw 'themed installer not built' }
+          if(-not (Test-Path installer/PickCopy-amd64-setup.exe)){ throw 'default installer not built' }
       - name: Outcome matrix (engine scenarios)
         run: |
           New-Item -ItemType Directory -Force ../ev | Out-Null
@@ -47,9 +48,9 @@ jobs:
         timeout-minutes: 20
         run: |
           New-Item -ItemType Directory -Force ../ev | Out-Null
-          $setupPath=(Get-Item installer/PickCopy-amd64-setup-modern.exe).FullName
+          $setupPath=(Get-Item installer/PickCopy-amd64-setup.exe).FullName
           $exe="$env:LOCALAPPDATA\Programs\PickCopy\PickCopy.exe"
-          pwsh -File ../.github/drive-video.ps1 -Exe $exe -Out "$PWD/../ev" -Base 'C:\pc-video' -Setup $setupPath -Themed
+          pwsh -File ../.github/drive-video.ps1 -Exe $exe -Out "$PWD/../ev" -Base 'C:\pc-video' -Setup $setupPath
           Get-Content ../ev/video.json
       - name: Poster frames
         if: always()

@@ -15,7 +15,6 @@ jobs:
         working-directory: wails-ui
     env:
       GOTOOLCHAIN: auto
-      SUPPORTED_BY: "Inspired by Sanjay Kumar Swami's Studio Helper Software"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -42,7 +41,7 @@ jobs:
           $mk="${env:ProgramFiles(x86)}\NSIS\makensis.exe"
           Invoke-WebRequest -UseBasicParsing -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile installer/MicrosoftEdgeWebview2Setup.exe
           Push-Location installer
-          & $mk "-DARG_WAILS_AMD64_BINARY=..\bin\PickCopy.exe" "-DSUPPORTED_BY=$env:SUPPORTED_BY" project.nsi
+          & $mk "-DARG_WAILS_AMD64_BINARY=..\bin\PickCopy.exe" project.nsi
           if($LASTEXITCODE -ne 0){throw 'makensis'}
           Pop-Location
           Get-ChildItem installer -Filter *.exe | Format-Table Name,Length

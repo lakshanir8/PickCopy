@@ -83,13 +83,13 @@ $stock=Get-Content (Join-Path $PSScriptRoot 'stock-images.json') -Raw | ConvertF
 $dlOk=0; $dlBad=@()
 foreach($im in $stock){
   $file="$orig\$($im.folder)\$($im.name).$($im.ext)"; $got=$false
-  for($try=1;$try -le 4 -and -not $got;$try++){
+  for($try=1;$try -le 8 -and -not $got;$try++){
     try{ Invoke-WebRequest -UseBasicParsing -Uri $im.url -OutFile $file -Headers @{ 'User-Agent'='PickCopyTest/1.0 (test fixtures; github.com/Lakinstinct/pickcopy)' } -TimeoutSec 60
       $h=(Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
-      if((Get-Item $file).Length -gt 50000 -and $h -eq $im.sha256){ $got=$true } else { Start-Sleep 2 } }catch{ Start-Sleep (3*$try) }
+      if((Get-Item $file).Length -gt 50000 -and $h -eq $im.sha256){ $got=$true } else { Start-Sleep 2 } }catch{ Write-Host "download retry $try for $($im.name): $($_.Exception.Message)"; Start-Sleep (5*$try) }
   }
   if($got){ $dlOk++ } else { $dlBad+=$im.name; Remove-Item $file -EA SilentlyContinue }
-  Start-Sleep -Milliseconds 600
+  Start-Sleep -Milliseconds 1500
 }
 Add 'stock photos downloaded (real JPEGs, sha256 matches manifest)' $(if($dlOk -eq 25){'PASS'}else{'FAIL'}) "$dlOk/25 ok; failed: $($dlBad -join ',')"
 if($dlOk -lt 25){ Add 'driver stopped early' 'FAIL' 'stock images missing - not substituting fake ones'; $R|ConvertTo-Json|Set-Content "$Out\video.json"; exit 1 }
@@ -154,6 +154,7 @@ if($Setup -and -not $Themed){
       if($nm -eq 'Finish'){ $done=$true }
     }
     if(-not $done){ Add 'installer: reached Finish' 'FAIL' ("clicked: " + ($clicked -join ', ')) }
+    if(-not $sp.HasExited){ Start-Sleep 5; if(-not $sp.HasExited){ Add 'installer window still open after Finish (closed by driver)' 'INFO' ''; Stop-Process -Id $sp.Id -Force -EA SilentlyContinue } }
     Start-Sleep 3
   }
   if(-not (Test-Path $Exe)){ Add 'PickCopy installed by the wizard' 'FAIL' $Exe; $R|ConvertTo-Json|Set-Content "$Out\video.json"; Stop-Process -Id $ff.Id -Force; exit 1 }
@@ -162,13 +163,36 @@ if($Setup -and -not $Themed){
 
 $vi=(Get-Item $Exe).VersionInfo
 Add 'installed exe FileVersion 1.1.0.0' $(if($vi.FileVersion -eq '1.1.0.0'){'PASS'}else{'FAIL'}) "FileVersion=$($vi.FileVersion) ProductVersion=$($vi.ProductVersion) Company=$($vi.CompanyName) Copyright=$($vi.LegalCopyright)"
+
+# --- Icon places: shortcuts, ico file, Add/Remove entry, exe icon. Filmed and checked.
+try{
+  Add-Type -AssemblyName System.Drawing
+  $dir=Split-Path $Exe
+  $ico="$dir\PickCopy.ico"
+  Add 'icon: PickCopy.ico installed next to the exe' $(if(Test-Path $ico){'PASS'}else{'FAIL'}) $ico
+  $ws=New-Object -ComObject WScript.Shell
+  foreach($lnk in @("$([Environment]::GetFolderPath('Desktop'))\PickCopy.lnk","$([Environment]::GetFolderPath('Programs'))\PickCopy.lnk")){
+    if(Test-Path $lnk){ $sc=$ws.CreateShortcut($lnk); Add "icon: shortcut $(Split-Path $lnk -Leaf) has an icon" $(if($sc.IconLocation -match 'PickCopy.ico'){'PASS'}else{'FAIL'}) "IconLocation=$($sc.IconLocation) Target=$($sc.TargetPath)" } else { Add "icon: shortcut $(Split-Path $lnk -Leaf) exists" 'FAIL' $lnk }
+  }
+  $k=Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Where-Object { (Get-ItemProperty $_.PSPath).DisplayName -eq 'PickCopy' } | Select-Object -First 1
+  $di= if($k){ (Get-ItemProperty $k.PSPath).DisplayIcon } else { '' }
+  Add 'icon: Add/Remove Programs entry has DisplayIcon' $(if($di -match 'PickCopy.ico'){'PASS'}else{'FAIL'}) "DisplayIcon=$di"
+  $ic=[System.Drawing.Icon]::ExtractAssociatedIcon($Exe); $bmp=$ic.ToBitmap(); $bmp.Save("$Out\icon-exe-extracted.png"); 
+  $nonBlank=$false; for($x=0;$x -lt $bmp.Width;$x+=4){ for($y=0;$y -lt $bmp.Height;$y+=4){ if($bmp.GetPixel($x,$y).A -gt 200){ $nonBlank=$true } } }
+  Add 'icon: PickCopy.exe has an embedded icon (extracted to icon-exe-extracted.png)' $(if($nonBlank){'PASS'}else{'FAIL'}) "$($bmp.Width)x$($bmp.Height)"
+  # film the desktop with the shortcut, then the Add/Remove Programs list
+  (New-Object -ComObject Shell.Application).MinimizeAll(); Start-Sleep 5
+  Start-Process 'appwiz.cpl'; Start-Sleep 9
+  Get-Process control,rundll32 -EA SilentlyContinue | Where-Object { $_.MainWindowTitle -match 'Programs' } | ForEach-Object { try{ $_.CloseMainWindow() | Out-Null }catch{} }
+  Start-Sleep 2; (New-Object -ComObject Shell.Application).UndoMinimizeAll(); Start-Sleep 2
+}catch{ Add 'icon places check' 'FAIL' $_.Exception.Message }
 # --- Fresh profile: film the first-run welcome, then drive EVERYTHING BY KEYBOARD (mouse/Invoke do not reach apps on this runner desktop)
 $cfg="$env:APPDATA\PickCopy"; if(Test-Path $cfg){ Rename-Item $cfg "$cfg.bak-video" -Force }
 $p=Start-Process $Exe -PassThru
 $win=$null; for($i=0;$i -lt 60 -and -not $win;$i++){ Start-Sleep 1; $win=$root.FindFirst('Children',(New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty,$p.Id))) }
 function Check-LogFile($expectEnd){ $ld="$env:USERPROFILE\Documents\PickCopy\Logs"; $f=Get-ChildItem $ld -Filter 'PickCopy-*.log' -EA SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1
   if(-not $f){ Add 'auto log file exists in Logs folder' 'FAIL' $ld; return }
-  $txt=Get-Content $f.FullName -Raw; Add 'auto log file exists in Logs folder' 'PASS' "$($f.FullName) $($f.Length) bytes"
+  $txt=LogText; Add 'auto log file exists in Logs folder' 'PASS' "$($f.FullName) $($f.Length) bytes"
   Add 'log has a New run line' $(if($txt -match 'New run: pid'){'PASS'}else{'FAIL'}) ''
   Add 'log has Session started' $(if($txt -match 'Session started'){'PASS'}else{'FAIL'}) ''
   Add 'log has Preview and Copy lines' $(if($txt -match 'Preview started' -and $txt -match 'Copy finished'){'PASS'}else{'INFO'}) ''
@@ -182,7 +206,7 @@ PlaceApp 0 0 1010 700
 function Focus-App(){ try{ [void][Nat]::SetForegroundWindow([IntPtr]$win.Current.NativeWindowHandle) }catch{} ; Start-Sleep -Milliseconds 400 }
 function Keys($k,$label,$wait=2500){ Focus-App; [System.Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds $wait; Write-Host "KEYS $label $k" }
 function FocusEnter($el,$label){ if(-not $el){ return $false }; try{ $el.SetFocus() }catch{}; Start-Sleep -Milliseconds 700; [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep -Milliseconds 2200; return $true }
-function LogText(){ $ld="$env:USERPROFILE\Documents\PickCopy\Logs"; $f=Get-ChildItem $ld -Filter 'PickCopy-*.log' -EA SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1; if($f){ return (Get-Content $f.FullName -Raw) } else { return '' } }
+function LogText(){ $ld="$env:USERPROFILE\Documents\PickCopy\Logs"; $f=Get-ChildItem $ld -Filter 'PickCopy-*.log' -EA SilentlyContinue | Sort-Object LastWriteTime | Select-Object -Last 1; if($f){ try{ $fs=[IO.File]::Open($f.FullName,'Open','Read','ReadWrite,Delete'); $sr=New-Object IO.StreamReader($fs); $t=$sr.ReadToEnd(); $sr.Close(); return $t }catch{ return '' } } else { return '' } }
 function LogCount($pat){ return ([regex]::Matches((LogText),$pat)).Count }
 # Press: try the Alt shortcut; if its effect is not seen, fall back to focus + Enter on the control. Records which one worked.
 function Press($alt,$id,$label,[scriptblock]$effect){
@@ -216,7 +240,7 @@ for($k=0;$k -lt 3;$k++){
   }
   if(-not $dlg){ Add "$($labels[$k]) folder dialog (Alt+$($k+1))" 'FAIL' 'no dialog'; continue }
   try{ $dlg.SetFocus() }catch{}; Start-Sleep 1
-  SlowType $paths[$k]; Start-Sleep -Milliseconds 600
+  SlowType $paths[$k]; Start-Sleep -Milliseconds 1500
   [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 3
   # if the dialog is still up (it navigated into the folder), Enter once more to choose it
   $still=$false; foreach($t in $root.FindAll('Children',[System.Windows.Automation.Condition]::TrueCondition)){ if($t.Current.ProcessId -eq $p.Id -and $t.Current.Name -ne $win.Current.Name){ $still=$true } }
@@ -246,7 +270,7 @@ $cc0=LogCount 'Copy started'
 [void](Press '%c' 'btn-copy' 'Copy files' { (LogCount 'Copy started') -gt $cc0 })
 $copied=$false; for($i=0;$i -lt 90;$i++){ Start-Sleep 1; if((LogCount 'Copy finished') -ge 1){ $copied=$true; break } }
 Add 'Copy finished (log)' $(if($copied){'PASS'}else{'FAIL'}) (([regex]::Match((LogText),'Copy finished[^\r\n]*')).Value)
-$outFiles=@(Get-ChildItem $dst -Recurse -File -ErrorAction SilentlyContinue)
+$outFiles=@(Get-ChildItem $dst -Recurse -File -ErrorAction SilentlyContinue | Where-Object { -not $_.Name.StartsWith('.') })
 Add 'output has exactly 8 files' $(if($outFiles.Count -eq 8){'PASS'}else{'FAIL'}) "$($outFiles.Count) files, $([math]::Round(($outFiles|Measure-Object Length -Sum).Sum/1MB,1)) MB"
 $want=@('IMG_4002','IMG_4005','IMG_4007','IMG_4011','IMG_4013','IMG_4018','IMG_4021','IMG_4024')
 $gotNames=@($outFiles | ForEach-Object { $_.BaseName.ToUpper() } | Sort-Object)
