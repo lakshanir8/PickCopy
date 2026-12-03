@@ -1,5 +1,7 @@
 <div align="center">
 
+![PickCopy - Select. Preview. Copy.](assets/banner.png)
+
 # PickCopy
 
 **The studio photo picker, done right.**
@@ -112,12 +114,9 @@ GPL-3.0 - see [LICENSE](LICENSE).
 
 ## Thanks
 
-PickCopy is possible because of some very good free and open-source work, and I want to thank them plainly.
+Special thanks to **Sanjay Kumar Swami** sir, whose Studio Helper software showed how useful a small tool like this is for working studios. PickCopy is my own clean rebuild, but the inspiration is fully his.
 
-- The **Wails** team - for letting a small Go program become a proper Windows app without heavy runtimes.
-- The **Go** team and community - for a language that stays simple, fast and honest.
-- The **NSIS** project - for a solid free installer system that has served Windows for decades.
-- The **Microsoft WebView2** team - for the piece the app window runs on.
-- **GitHub Actions** - for free Windows machines that test every build before it reaches anyone.
+---
 
-And a special thanks to **Sanjay Kumar Swami** sir, whose Studio Helper software showed how useful a small tool like this is for working studios. PickCopy is my own clean rebuild, but the inspiration is fully his.
+**Owner:** Lakshan I R
+**Co-developer and idea brain:** lakshanir
