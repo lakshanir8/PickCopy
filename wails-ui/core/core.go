@@ -15,7 +15,9 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"syscall"
 	"time"
+	"unicode/utf16"
 )
 
 type ExtFilter int
@@ -61,6 +63,11 @@ type ledger struct {
 
 func loadLedger(out string) *ledger {
 	l := &ledger{path: filepath.Join(out, LedgerName), M: map[string]entry{}}
+	// A ledger is ~150 bytes per file; anything over 64 MiB (~400k files) is not ours or is damaged.
+	// Ignoring it is the safe fallback: existing files are then treated as the user's own (renamed, never replaced).
+	if st, err := os.Stat(l.path); err != nil || st.Size() > 64<<20 {
+		return l
+	}
 	if b, err := os.ReadFile(l.path); err == nil {
 		json.Unmarshal(b, l)
 		if l.M == nil {
@@ -197,6 +204,9 @@ func StemsFromFolder(ctx context.Context, dir string) ([]string, error) {
 			return nil
 		}
 		s := Stem(d.Name())
+		if s == "" {
+			return nil
+		}
 		if !seen[s] {
 			seen[s] = true
 			out = append(out, s)
@@ -220,6 +230,9 @@ func StemsFromText(text string) []string {
 				continue
 			}
 			s := Stem(filepath.Base(f))
+			if s == "" || strings.ContainsRune(s, 0) {
+				continue // ".jpg" alone or a NUL byte is not a name
+			}
 			if !seen[s] {
 				seen[s] = true
 				out = append(out, s)
@@ -272,12 +285,25 @@ func BuildPlan(ix *Index, origRoot, outDir string, stems []string, f ExtFilter, 
 			p.Missing = append(p.Missing, s)
 			continue
 		}
-		p.Matched = append(p.Matched, s)
+		// A file that vanished or became unreadable between the scan and now is not a reason to throw the
+		// whole Preview away: drop that hit; if nothing is left the name is reported as not found.
+		type hit struct {
+			src string
+			st  os.FileInfo
+		}
+		var live []hit
 		for _, src := range hits {
-			st, err := os.Stat(src)
-			if err != nil {
-				return nil, err
+			if st, err := os.Stat(src); err == nil {
+				live = append(live, hit{src, st})
 			}
+		}
+		if len(live) == 0 {
+			p.Missing = append(p.Missing, s)
+			continue
+		}
+		p.Matched = append(p.Matched, s)
+		for _, h := range live {
+			src, st := h.src, h.st
 			var dst string
 			if pol == KeepSubfolders {
 				rel, err := filepath.Rel(origRoot, src)
@@ -331,8 +357,49 @@ func StemsFromFile(path string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf"))
-	return StemsFromText(string(b)), nil
+	return StemsFromText(decodeText(b)), nil
+}
+
+// decodeText normalizes a names-list file to a string. UTF-8 (with or without BOM)
+// passes through; UTF-16 LE/BE with a BOM (Windows Notepad "Unicode" saves) is decoded.
+func decodeText(b []byte) string {
+	if len(b) >= 3 && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF {
+		return string(b[3:])
+	}
+	if len(b) >= 2 && b[0] == 0xFF && b[1] == 0xFE {
+		u := make([]uint16, 0, len(b)/2)
+		for i := 2; i+1 < len(b); i += 2 {
+			u = append(u, uint16(b[i])|uint16(b[i+1])<<8)
+		}
+		return string(utf16.Decode(u))
+	}
+	if len(b) >= 2 && b[0] == 0xFE && b[1] == 0xFF {
+		u := make([]uint16, 0, len(b)/2)
+		for i := 2; i+1 < len(b); i += 2 {
+			u = append(u, uint16(b[i])<<8|uint16(b[i+1]))
+		}
+		return string(utf16.Decode(u))
+	}
+	return string(b)
+}
+
+// CheckOutputInside refuses an output folder inside the originals when the sub-folder
+// layout is mirrored: copies would land in the scanned tree and pollute the next preview.
+// Flat copies are allowed (the indexer always skips the destination folder).
+func CheckOutputInside(orig, out string, mirror bool) error {
+	if !mirror {
+		return nil
+	}
+	oa, e1 := filepath.Abs(orig)
+	wa, e2 := filepath.Abs(out)
+	if e1 != nil || e2 != nil {
+		return nil
+	}
+	rel, err := filepath.Rel(oa, wa)
+	if err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+		return errors.New("with Keep sub-folders, the Copy To folder cannot be inside the Originals folder")
+	}
+	return nil
 }
 
 // DatedFolder returns out/"PickCopy 2006-01-02" for the given time.
@@ -358,6 +425,10 @@ func FormatETA(elapsed time.Duration, done, total int64) string {
 type Result struct {
 	Copied, Skipped, Failed int
 	Canceled                bool
+	// Aborted is non-empty when the run stopped early because continuing could not succeed
+	// (destination full or gone). NotAttempted counts the files never tried.
+	Aborted      string
+	NotAttempted int
 }
 
 // Copy runs the plan one file at a time. Originals are only ever read.
@@ -392,12 +463,21 @@ func CopyWith(ctx context.Context, p *Plan, opt Options, logPath string, report 
 	lastSave := time.Now()
 	checkpoint := func() {
 		sinceSave++
-		if sinceSave >= LedgerEvery || time.Since(lastSave) > 5*time.Second {
+		// Every save rewrites the whole ledger (about 150 bytes per entry), so a fixed interval is
+		// quadratic: 100k files would write about 37 GB. Scaling the interval with the ledger size (at
+		// most ~50 saves per doubling) keeps the total under ~1 GB while a crash still loses <=2% of
+		// entries, and the 5 s cap bounds the loss in time.
+		every := LedgerEvery
+		if n := len(p.led.M) / 50; n > every {
+			every = n
+		}
+		if sinceSave >= every || time.Since(lastSave) > 5*time.Second {
 			p.led.save()
 			sinceSave, lastSave = 0, time.Now()
 		}
 	}
 	buf := make([]byte, 1<<20)
+	destFails := 0
 	for i, it := range p.Items {
 		if ctx.Err() != nil {
 			res.Canceled = true
@@ -408,13 +488,18 @@ func CopyWith(ctx context.Context, p *Plan, opt Options, logPath string, report 
 		}
 		if samePath(it.Src, it.Dst) {
 			res.Failed++
-			logRow("failed", it, "source and destination are the same file")
+			logRow("failed", it, "[PC-1003] source and destination are the same file")
 			continue
 		}
 		sst, serr := os.Stat(it.Src)
 		if serr != nil {
 			res.Failed++
-			logRow("failed", it, "source cannot be read: "+serr.Error())
+			logRow("failed", it, "[PC-1002] source cannot be read: "+serr.Error())
+			continue
+		}
+		if sst.Size() != it.Size {
+			res.Failed++
+			logRow("failed", it, errSourceChanged.Error())
 			continue
 		}
 		if p.led.done(it.Dst, it.Src, sst) {
@@ -425,18 +510,50 @@ func CopyWith(ctx context.Context, p *Plan, opt Options, logPath string, report 
 		}
 		if _, err := os.Lstat(it.Dst); err == nil {
 			res.Failed++
-			logRow("failed", it, "a file you did not copy with PickCopy is already here; left untouched. Run Preview again")
+			logRow("failed", it, "[PC-2003] a file you did not copy with PickCopy is already here; left untouched. Run Preview again")
 			continue
 		}
-		if err := copyOne(ctx, it, opt, buf); err != nil {
+		var err error
+		for attempt := 0; ; attempt++ {
+			err = copyOne(ctx, it, opt, buf)
+			if err == nil || errors.Is(err, context.Canceled) || classify(err) != failTransient || attempt >= len(retryDelays) {
+				break
+			}
+			if !sleepCtx(ctx, retryDelays[attempt]) {
+				err = context.Canceled
+				break
+			}
+		}
+		if err != nil {
 			if errors.Is(err, context.Canceled) {
 				res.Canceled = true
 				break
 			}
 			res.Failed++
-			logRow("failed", it, err.Error())
+			cls := classify(err)
+			note := "[" + FailCode(err) + "] " + err.Error()
+			if cls == failTransient {
+				note += " (tried 3 times)"
+			}
+			logRow("failed", it, note)
+			if cls == failDestGone {
+				destFails++
+			} else {
+				destFails = 0
+			}
+			if cls == failDiskFull {
+				res.Aborted = "the Copy To drive is full"
+			} else if destFails >= DestGoneAfter {
+				res.Aborted = "the Copy To folder became unavailable (drive unplugged or network share lost)"
+			}
+			if res.Aborted != "" {
+				res.NotAttempted = len(p.Items) - i - 1
+				logRow("aborted", it, res.Aborted)
+				break
+			}
 			continue
 		}
+		destFails = 0
 		res.Copied++
 		if dst, err := os.Stat(it.Dst); err == nil {
 			p.led.M[lk(it.Dst)] = entry{Src: it.Src, Size: it.Size, SrcMTime: sst.ModTime().UnixNano(), DstMTime: dst.ModTime().UnixNano()}
@@ -451,6 +568,20 @@ func CopyWith(ctx context.Context, p *Plan, opt Options, logPath string, report 
 	return res, nil
 }
 
+// FailCode maps a copy error to a universal, searchable PC-xxxx code.
+func FailCode(err error) string {
+	switch {
+	case errors.Is(err, syscall.ENOSPC):
+		return "PC-2002" // disk full
+	case errors.Is(err, os.ErrPermission):
+		return "PC-2001" // not writable / access denied
+	case errors.Is(err, os.ErrNotExist):
+		return "PC-1002" // source vanished mid-job
+	default:
+		return "PC-2099" // other copy failure; the note says more
+	}
+}
+
 func copyOne(ctx context.Context, it Item, opt Options, buf []byte) error {
 	verify := opt.Verify
 	if err := os.MkdirAll(filepath.Dir(it.Dst), 0o755); err != nil {
@@ -462,7 +593,17 @@ func copyOne(ctx context.Context, it Item, opt Options, buf []byte) error {
 	}
 	defer in.Close()
 	tmp := it.Dst + TmpSuffix
-	out, err := os.Create(tmp)
+	// A leftover .part from a crash is ours to discard; a symlink or directory squatting on that name
+	// must never be followed, so remove only a regular file and then create with O_EXCL.
+	if st, lerr := os.Lstat(tmp); lerr == nil {
+		if !st.Mode().IsRegular() {
+			return errors.New("an unexpected item is using the temporary file name; left untouched")
+		}
+		if rerr := os.Remove(tmp); rerr != nil {
+			return rerr
+		}
+	}
+	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
 	if err != nil {
 		return err
 	}
@@ -495,14 +636,25 @@ func copyOne(ctx context.Context, it Item, opt Options, buf []byte) error {
 			return rerr
 		}
 	}
+	// Flush to the device before the rename makes the file look finished: without this a power cut
+	// right after the commit can leave a zero-length file under the final name.
+	if err := out.Sync(); err != nil {
+		out.Close()
+		os.Remove(tmp)
+		return err
+	}
 	if err := out.Close(); err != nil {
 		os.Remove(tmp)
 		return err
 	}
+	if n != it.Size {
+		os.Remove(tmp)
+		return errSizeCheck // source grew or shrank while it was being read, even with Verify off
+	}
 	if verify {
 		if st, err := os.Stat(tmp); err != nil || st.Size() != it.Size || n != it.Size {
 			os.Remove(tmp)
-			return errors.New("size check failed after copy")
+			return errSizeCheck
 		}
 	}
 	if opt.Checksum {
@@ -513,7 +665,7 @@ func copyOne(ctx context.Context, it Item, opt Options, buf []byte) error {
 		}
 		if !bytes.Equal(hd, hs.Sum(nil)) {
 			os.Remove(tmp)
-			return errors.New("checksum check failed after copy")
+			return errChecksumCheck
 		}
 	}
 	if sst, err := os.Stat(it.Src); err == nil {

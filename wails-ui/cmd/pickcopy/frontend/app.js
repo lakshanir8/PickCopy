@@ -1,6 +1,7 @@
 'use strict';
 import { I18N } from './i18n.js';
 import { Tour } from './tour.js';
+import { renderHelp } from './help.js';
 const $ = (s, r = document) => r.querySelector(s);
 const t = I18N.t;
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
@@ -73,6 +74,8 @@ function makeStub() {
 
     SaveMissing: async () => { lg('Saved missing list (stub)'); return 'missing.txt'; },
     Reset: async () => { ok = false; lg('Reset (stub)'); },
+    ExportLogs: async () => { lg('Export logs (stub)'); return 'PickCopy-logs-demo.zip'; },
+    CheckForUpdate: async () => ({ available: false, reason: 'OFF' }),
     Exit: async () => ({ copyRunning: !!timer, exiting: false }),
   };
   return { api, on: (n, f) => { (h[n] = h[n] || []).push(f); } };
@@ -115,6 +118,32 @@ function setProgress(p, cls = '') {
   $('#fill').style.width = p + '%'; $('#fill').className = 'fill ' + cls; $('#pct').textContent = p + '%';
 }
 
+
+/* ---------- keyboard shortcuts (Alt + key). One table drives the handler, tooltips and the Help list ---------- */
+const SHORTCUTS = [
+  ['1', '[data-pick=orig]', 'Choose Originals folder'], ['2', '[data-pick=client]', 'Choose Client selection folder'], ['3', '[data-pick=out]', 'Choose Copy To folder'],
+  ['V', '#b-paste', 'Paste names'], ['L', '#b-list', 'Load list'], ['R', '#b-reset', 'Reset'],
+  ['P', '#btn-preview', 'Preview'], ['C', '#btn-copy', 'Copy files'], ['M', '#btn-missing', 'Save missing list'], ['W', '#btn-lists', 'View lists'], ['T', '#btn-stop', 'Stop'],
+  ['4', 'input[name=ft][value=all]', 'File types: All'], ['5', 'input[name=ft][value=raw]', 'File types: RAW only'], ['6', 'input[name=ft][value=jpg]', 'File types: JPG only'],
+  ['I', '#o-ci', 'Ignore case'], ['K', '#o-keep', 'Keep sub-folders'], ['Z', '#o-size', 'Verify size after copy'], ['G', '#o-sum', 'Verify checksum'], ['D', '#o-dated', 'Put copies in a dated sub-folder'],
+  ['0', '#side .nav[data-view=home]', 'Home'], ['S', '#nav-settings', 'Settings'], ['H', '#mi-help', 'Help (also F1)'], ['A', '#mi-about', 'About'], ['X', '#side .nav[data-act=exit]', 'Exit'],
+];
+function initShortcuts() {
+  SHORTCUTS.forEach(([k, sel, name]) => { const el = document.querySelector(sel); if (el) el.title = (el.title ? el.title + ' ' : '') + '(Alt+' + k + ')'; });
+  const card = document.getElementById('kb-card');
+  if (card) card.innerHTML = '<h3>Keyboard shortcuts</h3><ul class="kb">' + SHORTCUTS.map(([k, , n]) => '<li><kbd>Alt+' + k + '</kbd> ' + n + '</li>').join('') + '<li><kbd>Alt+Enter</kbd> Save settings</li><li><kbd>Esc</kbd> Close a dialog</li></ul>';
+  document.addEventListener('keydown', e => {
+    if (e.altKey && e.key !== 'Alt') { try { appendLog('key: alt+' + e.code + ' (' + e.key + ')' + (document.querySelector('dialog[open]') ? ' [dialog open, ignored]' : '')); } catch (_) {} }
+    if (!e.altKey || e.ctrlKey || e.metaKey) return;
+    if (document.querySelector('dialog[open]')) return;
+    if (e.key === 'Enter') { const sv = document.getElementById('s-save'); if (sv && sv.offsetParent) { e.preventDefault(); sv.click(); } return; }
+    const code = e.code.replace(/^(Key|Digit)/, '').toUpperCase();
+    const hit = SHORTCUTS.find(([k]) => k === code); if (!hit) return;
+    e.preventDefault();
+    const el = document.querySelector(hit[1]); try { appendLog('shortcut Alt+' + hit[0] + ' -> ' + hit[1] + (el ? (el.disabled ? ' (disabled)' : ' click') : ' (not found)')); } catch (_) {} if (el && !el.disabled) el.click();
+  });
+}
+
 /* ---------- inputs ---------- */
 async function browse(w) {
   if (S.busy) return;
@@ -148,7 +177,23 @@ function openLists() {
   $('#ls-h1').textContent = `${t('lists.selected')} (${r.matched + r.notFound})`;
   $('#ls-h2').textContent = `${t('lists.copy')} (${r.files})`;
   $('#ls-h3').textContent = `${t('lists.all')} (${r.scanned})`;
-  const fill = (ul, rows) => { ul.replaceChildren(...rows.map(([t, c]) => { const li = document.createElement('li'); li.textContent = t; if (c) li.className = c; li.title = t; return li; })); };
+  const fill = (ul, rows) => {
+    // Chunked render: append in batches so a 5000-row list never blocks the window.
+    ul.replaceChildren();
+    let i = 0;
+    const step = () => {
+      const frag = document.createDocumentFragment();
+      for (const end = Math.min(i + 500, rows.length); i < end; i++) {
+        const [txt, c] = rows[i];
+        const li = document.createElement('li');
+        li.textContent = txt; if (c) li.className = c; li.title = txt;
+        frag.appendChild(li);
+      }
+      ul.appendChild(frag);
+      if (i < rows.length) requestAnimationFrame(step);
+    };
+    step();
+  };
   fill($('#ls-names'), nm.map(n => [(n.found ? '\u2713 ' : '\u2717 not found  ') + n.name, n.found ? '' : 'no']));
   fill($('#ls-pairs'), pr.map(p => [p.from + '  \u2192  ' + p.to + (p.renamed ? '  (renamed)' : ''), p.renamed ? 'rn' : '']));
   fill($('#ls-all'), al.map(f => [(f.picked ? '\u2713 ' : '   ') + f.path, f.picked ? 'pk' : '']));
@@ -220,8 +265,8 @@ async function exitApp() {
 function showView(v) {
   ['home', 'settings', 'help'].forEach(n => { $('#v-' + n).hidden = n !== v; });
   $$('#side .nav[data-view]').forEach(n => { n.classList.toggle('on', n.dataset.view === v); if (n.dataset.view === v) n.setAttribute('aria-current','page'); else n.removeAttribute('aria-current'); });
-  if (v === 'settings') fillForm('s', S.state.settings);
-  if (v === 'help') $('#h-log').textContent = S.state.sessionLog || '\u2014';
+  if (v === 'settings') { fillForm('s', S.state.settings); fillCrash(S.state.settings); }
+  if (v === 'help') { $('#h-log').textContent = S.state.sessionLog || '\u2014'; renderHelp($('#v-help'), t); }
 }
 
 const FIELDS = [['log', () => t('field.log'), 'logDir'], ['orig', () => t('field.orig'), 'originalsDir'],
@@ -233,10 +278,22 @@ function formHTML(p) {
     <button class="btn" data-fpick="${p}-${k}"><svg class="i"><use href="#i-folder"/></svg>Browse</button></div>`).join('');
 }
 function fillForm(p, st) { FIELDS.forEach(([k, , f]) => { $(`#${p}-${k}`).value = st[f] || ''; }); }
+function fillCrash(st) {
+  const cb = $('#s-crash'); if (!cb) return;
+  cb.checked = !!(st && st.crashReportEnabled);
+  $('#s-crashdsn').value = (st && st.crashReportDSN) || '';
+  $('#s-crashdsnrow').hidden = !cb.checked;
+}
+function readCrash(o) {
+  const cb = $('#s-crash'); if (!cb) return o;
+  o.crashReportEnabled = cb.checked;
+  o.crashReportDSN = cb.checked ? $('#s-crashdsn').value.trim() : '';
+  return o;
+}
 function readForm(p) {
   const o = { firstRunDone: true, language: I18N.lang() };
   FIELDS.forEach(([k, , f]) => { o[f] = $(`#${p}-${k}`).value.trim(); });
-  return o;
+  return p === 's' ? readCrash(o) : o;
 }
 function applyStart(st) {
   if (st.originalsDir && !S.orig) S.orig = st.originalsDir;
@@ -277,10 +334,25 @@ function act(n) {
   langSel.onchange = async () => {
     I18N.set(langSel.value);
     $('#s-form').innerHTML = formHTML('s'); $('#w-form').innerHTML = formHTML('w'); I18N.apply();
-    fillForm('s', S.state.settings);
+    fillForm('s', S.state.settings); fillCrash(S.state.settings);
     const st = { ...S.state.settings, ...readForm('s') }; await api.SaveSettings(st); S.state.settings = st;
   };
-  I18N.onChange(() => { langSel.value = I18N.lang(); if (S.preview) setTiles(S.preview); idleHint(); });
+  I18N.onChange(() => { langSel.value = I18N.lang(); if (S.preview) setTiles(S.preview); idleHint(); if (!$('#v-help').hidden) renderHelp($('#v-help'), t); });
+  $('#b-export-logs').onclick = async () => {
+    try { const p = await api.ExportLogs(); if (p) setHint(t('help.exported') + ' ' + p, 'ok'); }
+    catch (e) { setHint(errText(e), 'err'); }
+  };
+  $('#b-check-update').onclick = async () => {
+    try {
+      const u = await api.CheckForUpdate();
+      const r = (u && u.reason) || 'ERROR';
+      if (u && u.available) setHint(t('help.upd.available') + ' ' + u.version, 'ok');
+      else if (r === 'UP_TO_DATE') setHint(t('help.upd.current'), 'ok');
+      else if (r === 'OFF' || r === 'NO_MANIFEST') setHint(t('help.upd.off'), '');
+      else if (r === 'LICENSE_LOCKED') setHint(t('help.upd.locked'), 'err');
+      else setHint(t('help.upd.error'), 'err');
+    } catch (e) { setHint(errText(e), 'err'); }
+  };
   $('#b-tour').onclick = () => Tour.start(showView, () => {
     const st = { ...S.state.settings, ...readForm('s'), tourSeen: true }; api.SaveSettings(st).catch(() => {}); S.state.settings = st;
   });
@@ -312,6 +384,7 @@ function act(n) {
     const p = await api.BrowseFolder('Choose a folder'); if (p) $('#' + b.dataset.fpick).value = p;
   });
   $('#s-save').onclick = () => saveSettings(readForm('s'), () => { $('#s-note').textContent = t('settings.saved'); });
+  $('#s-crash').onchange = () => { $('#s-crashdsnrow').hidden = !$('#s-crash').checked; };
   $('#w-skip').onclick = () => closeWelcome(false);
   $('#w-start').onclick = () => closeWelcome(true);
   $('#dlg-welcome').addEventListener('close', () => closeWelcome(false)); // Esc counts as Skip
@@ -324,6 +397,9 @@ function act(n) {
   $('#exit-keep').onclick = () => $('#dlg-exit').close();
   $('#exit-stop').onclick = () => { $('#dlg-exit').close(); api.Exit(true); };
   document.addEventListener('keydown', e => { if (e.key === 'F1') { e.preventDefault(); showView('help'); } });
+  initShortcuts();
+  $('#log-copy').onclick = async () => { try { await navigator.clipboard.writeText($('#log').textContent); appendLog('Log copied to the clipboard'); } catch (e) { appendLog('Copy failed: ' + e); } };
+  $('#log-clear').onclick = () => { $('#log').textContent = ''; };
 
   // Backend events
   on('pickcopy:log', appendLog);
@@ -336,6 +412,7 @@ function act(n) {
     S.busy = ''; S.previewOK = false; // one Preview allows one copy
     if (d.canceled) { setProgress(+$('#pct').textContent.replace('%', '') || 0, 'bad'); setHint(`Stopped. ${d.copied} copied. Select Preview again before copying.`, 'err'); }
     else if (d.error) { setProgress(+$('#pct').textContent.replace('%', '') || 0, 'bad'); setHint('Copy error: ' + d.error, 'err'); }
+    else if (d.aborted) { setProgress(+$('#pct').textContent.replace('%', '') || 0, 'bad'); setHint(`Stopped early: ${d.aborted}. ${d.copied} copied, ${d.notAttempted} not attempted.`, 'err'); }
     else { setProgress(100, 'ok'); setHint(`Copy complete. ${d.copied} copied${d.failed ? ', ' + d.failed + ' failed' : ''}.`, 'ok'); }
     $('#cur').textContent = 'Current file: \u2014'; $('#eta').textContent = 'Time left: \u2014';
     refresh();

@@ -1,0 +1,64 @@
+# PickCopy modern installer theme (ModernLDS) qualification: build exe, compile
+# modern.nsi, drive the themed installer + uninstaller with real clicks and
+# screenshots, extract embedded icons as proof. No release.
+name: PickCopy modern theme check 
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  theme:
+    if: (github.event_name == 'workflow_dispatch' || github.event.created == true) && github.run_attempt == 1
+    runs-on: windows-2022
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: wails-ui
+    env:
+      GOTOOLCHAIN: auto
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Build PickCopy.exe (carries the brandmark .syso icon)
+        run: |
+          New-Item -ItemType Directory -Force bin | Out-Null
+          $env:CGO_ENABLED='0'
+          go build -trimpath -ldflags "-H windowsgui -s -w" -o bin/PickCopy.exe ./cmd/pickcopy
+          if($LASTEXITCODE -ne 0){throw 'go build'}
+          Get-FileHash bin/PickCopy.exe | Format-List
+      - name: Modern NSIS installer
+        run: |
+          choco install nsis -y --no-progress
+          $mk="${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          Invoke-WebRequest -UseBasicParsing -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile installer/MicrosoftEdgeWebview2Setup.exe
+          pwsh installer/build-installer.ps1 -Makensis $mk -ExePath bin\PickCopy.exe -ExtraDefine "ARG_WAILS_AMD64_BINARY=..\bin\PickCopy.exe"
+          Get-ChildItem installer -Filter *setup-modern.exe | Format-Table Name,Length
+      - name: Drive the themed installer and uninstaller
+        timeout-minutes: 12
+        run: |
+          New-Item -ItemType Directory -Force ../ev | Out-Null
+          $setup=(Get-Item installer/PickCopy-amd64-setup-modern.exe).FullName
+          pwsh -File ../.github/drive-theme.ps1 -Setup $setup -Out "$PWD/../ev/theme.json" -ShotDir "$PWD/../ev"
+          if($LASTEXITCODE -ne 0){ 'RESULT: theme drive FAIL' | Tee-Object ../ev/RESULT-FAIL-theme.txt }
+          Get-Content ../ev/theme.json
+      - name: Exe icon proof
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $ic=[System.Drawing.Icon]::ExtractAssociatedIcon("$PWD\bin\PickCopy.exe")
+          New-Item -ItemType Directory -Force ../ev | Out-Null
+          $ic.ToBitmap().Save("$PWD/../ev/theme-icon-exe.png")
+      - name: Stage themed installer for private retention
+        if: success()
+        run: |
+          New-Item -ItemType Directory -Force ../ev | Out-Null
+          Get-Item installer/PickCopy-amd64-setup-modern.exe | Copy-Item -Destination ../ev/PickCopy-v3-Setup-modern.exe
+          Get-FileHash ../ev/PickCopy-v3-Setup-modern.exe | Out-File ../ev/SHA256-modern.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: pickcopy-theme-evidence
+          path: ev/*
+          retention-days: 7
+          if-no-files-found: ignore

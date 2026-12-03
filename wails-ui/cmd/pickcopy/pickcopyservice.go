@@ -16,7 +16,7 @@ import (
 	"pickcopy/core"
 )
 
-const appVersion = "1.0.0"
+const appVersion = "1.01"
 
 // ---- data sent to / received from the front end (JSON names = binding field names) ----
 
@@ -31,6 +31,18 @@ type Settings struct {
 	Language string `json:"language"`
 	// TourSeen records that the guided tour ran so it is not re-prompted.
 	TourSeen bool `json:"tourSeen"`
+
+	// CrashReportEnabled is the user's consent switch for optional GlitchTip
+	// crash reporting (off by default). Crash data leaves the PC only while
+	// this is on. Local file logging is always on regardless.
+	CrashReportEnabled bool `json:"crashReportEnabled"`
+	// CrashReportDSN points at a GlitchTip/Sentry project. Empty = inert.
+	// PICKCOPY_GLITCHTIP_DSN in the environment supplies it when empty.
+	CrashReportDSN string `json:"crashReportDSN"`
+
+	// UpdateManifest is the signed update feed URL. Empty = no update check.
+	// PICKCOPY_UPDATE_MANIFEST in the environment supplies it when empty.
+	UpdateManifest string `json:"updateManifest"`
 }
 
 type AppState struct {
@@ -93,13 +105,15 @@ type ProgressEvent struct {
 }
 
 type DoneEvent struct {
-	Copied   int    `json:"copied"`
-	Skipped  int    `json:"skipped"`
-	Failed   int    `json:"failed"`
-	Canceled bool   `json:"canceled"`
-	Error    string `json:"error"`
-	Record   string `json:"record"`
-	Seconds  int    `json:"seconds"`
+	Copied       int    `json:"copied"`
+	Skipped      int    `json:"skipped"`
+	Failed       int    `json:"failed"`
+	Canceled     bool   `json:"canceled"`
+	Error        string `json:"error"`
+	Record       string `json:"record"`
+	Seconds      int    `json:"seconds"`
+	Aborted      string `json:"aborted"`      // non-empty when the run stopped early (drive full / destination gone)
+	NotAttempted int    `json:"notAttempted"` // files never tried because of the abort
 }
 
 type DropResult struct {
@@ -127,17 +141,25 @@ type PickCopyService struct {
 	ps       core.PlanState
 	quitting bool
 
-	logMu   sync.Mutex
-	logFile *os.File
-	logPath string
+	lg *logger
+	cr *crashReporter
 }
 
-func NewPickCopyService() *PickCopyService { return &PickCopyService{} }
+func NewPickCopyService() *PickCopyService {
+	return &PickCopyService{cr: newCrashReporter()}
+}
 
 // UNVERIFIED: exact ServiceStartup / ServiceShutdown signatures.
 func (s *PickCopyService) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
 	s.loadSettings()
 	s.openLog()
+	if s.cr == nil {
+		s.cr = newCrashReporter()
+	}
+	s.cr.Configure(s.settings.CrashReportDSN, s.settings.CrashReportEnabled)
+	if s.cr.Active() {
+		s.logf("Optional crash reporting is ON (GlitchTip)")
+	}
 	return nil
 }
 
@@ -186,54 +208,40 @@ func (s *PickCopyService) logDir() string {
 }
 
 func (s *PickCopyService) openLog() {
-	dir := s.logDir()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		dir = filepath.Join(os.TempDir(), "PickCopy", "Logs")
-		_ = os.MkdirAll(dir, 0o755)
-	}
-	path := filepath.Join(dir, "PickCopy-"+time.Now().Format("2006-01-02_150405")+".log")
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
-	if err != nil {
-		return
-	}
-	s.logMu.Lock()
-	s.logFile, s.logPath = f, path
-	s.logMu.Unlock()
-	s.logf("Session started, PickCopy %s", appVersion)
+	s.lg = newLogger(s.logDir())
+	s.lg.Infof("==== New run: pid %d ====", os.Getpid())
+	s.lg.Infof("Session started, PickCopy %s", appVersion)
+	s.emit("pickcopy:log", time.Now().Format("15:04:05")+"  Session started, PickCopy "+appVersion)
 }
 
-// logf writes one line to the session log (flushed to disk at once) and sends it to the UI.
+// logf writes one INFO line to the persistent local log and mirrors it to the UI.
 // Never call it while holding s.mu.
 func (s *PickCopyService) logf(format string, a ...any) {
-
-	line := time.Now().Format("15:04:05") + "  " + fmt.Sprintf(format, a...)
-	s.logMu.Lock()
-	if s.logFile != nil {
-		fmt.Fprintln(s.logFile, line)
-		_ = s.logFile.Sync()
+	msg := fmt.Sprintf(format, a...)
+	if s.lg != nil {
+		s.lg.write("INFO", "", msg)
 	}
-	s.logMu.Unlock()
-	s.emit("pickcopy:log", line)
+	s.emit("pickcopy:log", time.Now().Format("15:04:05")+"  "+msg)
+}
+
+// logc writes a leveled, coded entry (universal PC-xxxx codes, searchable) and mirrors it.
+func (s *PickCopyService) logc(level, code, format string, a ...any) {
+	msg := fmt.Sprintf(format, a...)
+	if s.lg != nil {
+		s.lg.write(level, code, msg)
+	}
+	s.emit("pickcopy:log", time.Now().Format("15:04:05")+"  ["+code+"] "+msg)
+	if level == "ERROR" && s.cr != nil {
+		s.cr.Capture(code, msg, func(m string) { s.logf("%s", m) })
+	}
 }
 
 func (s *PickCopyService) closeLog(reason string) {
-	s.logMu.Lock()
-	open := s.logFile != nil
-	s.logMu.Unlock()
-	if !open {
-		return
-	}
-	s.logf("Session ended (%s)", reason)
-	s.logMu.Lock()
-	defer s.logMu.Unlock()
-	if s.logFile != nil {
-		_ = s.logFile.Sync()
-		_ = s.logFile.Close()
-		s.logFile = nil
+	if s.lg != nil {
+		s.lg.Close("session ended: " + reason)
 	}
 }
 
-// UNVERIFIED: app.Event.Emit (older alphas: app.EmitEvent).
 func (s *PickCopyService) emit(name string, data any) {
 	if app := application.Get(); app != nil {
 		app.Event.Emit(name, data)
@@ -247,9 +255,10 @@ func (s *PickCopyService) GetState() AppState {
 	s.mu.Lock()
 	st, fr := s.settings, s.firstRun
 	s.mu.Unlock()
-	s.logMu.Lock()
-	lp := s.logPath
-	s.logMu.Unlock()
+	lp := ""
+	if s.lg != nil {
+		lp = s.lg.Path()
+	}
 	return AppState{Version: appVersion, Settings: st, DefaultLogDir: defaultLogDir(), SessionLog: lp, FirstRun: fr}
 }
 
@@ -278,6 +287,13 @@ func (s *PickCopyService) SaveSettings(st Settings) error {
 	}
 	s.mu.Lock()
 	s.settings, s.firstRun = st, false
+	if s.cr == nil {
+		s.cr = newCrashReporter()
+	}
+	s.cr.Configure(st.CrashReportDSN, st.CrashReportEnabled)
+	if s.cr.Active() {
+		s.logf("Optional crash reporting is ON (GlitchTip)")
+	}
 	s.mu.Unlock()
 	s.logf("Settings saved (a new log folder applies from the next start)")
 	return nil
@@ -359,10 +375,12 @@ func (s *PickCopyService) Preview(req JobRequest) (*PreviewResult, error) {
 		return nil, errors.New("choose the Originals folder and the Copy To folder first")
 	}
 	if err := core.CheckFolders(req.Originals, req.CopyTo); err != nil {
+		s.logc("WARN", "PC-1001", "folders refused: %s", err)
 		return nil, err
 	}
 	stems, err := s.stems(ctx, req.Client)
 	if err != nil {
+		s.logc("WARN", "PC-3001", "names list could not be read: %s", err)
 		return nil, stopped(err)
 	}
 	dest := req.CopyTo
@@ -374,6 +392,10 @@ func (s *PickCopyService) Preview(req JobRequest) (*PreviewResult, error) {
 	ix, err := core.BuildIndex(ctx, req.Originals, req.IgnoreCase, dest) // skip the output folder
 	if err != nil {
 		return nil, stopped(err)
+	}
+	if err := core.CheckOutputInside(req.Originals, dest, policyOf(req) == core.KeepSubfolders); err != nil {
+		s.logc("WARN", "PC-1001", "folders refused: %s", err)
+		return nil, err
 	}
 	plan, err := core.BuildPlan(ix, req.Originals, dest, stems, filterOf(req.FileType), policyOf(req))
 	if err != nil {
@@ -439,19 +461,45 @@ func (s *PickCopyService) StartCopy(req JobRequest) error {
 	s.ps.Consume() // consumed: copy again only after a new Preview
 	s.mu.Unlock()
 
-	s.logMu.Lock()
-	lp := s.logPath
-	s.logMu.Unlock()
+	lp := ""
+	if s.lg != nil {
+		lp = s.lg.Path()
+	}
 	recDir := filepath.Dir(lp)
 	if lp == "" {
 		recDir = os.TempDir()
 	}
 	record := filepath.Join(recDir, "PickCopy-copy-"+time.Now().Format("2006-01-02_150405")+".log")
 
+	// Pre-flight: the destination must be writable and have room for the whole plan.
+	if err := os.MkdirAll(dest, 0o755); err != nil {
+		s.logc("ERROR", "PC-2001", "destination cannot be created: %s", err)
+		return errors.New("[PC-2001] the destination folder cannot be created: " + err.Error())
+	}
+	probe := filepath.Join(dest, ".pickcopy-write-probe")
+	if pf, err := os.Create(probe); err != nil {
+		s.logc("ERROR", "PC-2001", "destination not writable: %s", err)
+		return errors.New("[PC-2001] the destination folder is not writable: " + err.Error())
+	} else {
+		pf.Close()
+		os.Remove(probe)
+	}
+	if free := core.FreeSpace(dest); free >= 0 && free < plan.Bytes {
+		need, have := humanBytes(plan.Bytes), humanBytes(free)
+		s.logc("ERROR", "PC-2002", "not enough free space: need %s, have %s", need, have)
+		return fmt.Errorf("[PC-2002] not enough free space at the destination: the job needs %s, %s free", need, have)
+	}
+
 	s.logf("Copy started: %d files (%s) to %s", len(plan.Items), humanBytes(plan.Bytes), dest)
 
 	go func() {
 		defer finish()
+		defer s.lg.Panic("copy job", func(m string) {
+			if s.cr != nil {
+				s.cr.Capture("PC-4002", m, func(lm string) { s.logf("%s", lm) })
+			}
+			s.emit("pickcopy:done", DoneEvent{Error: "[PC-4002] unexpected internal error: " + m, Record: record})
+		})
 		start := time.Now()
 		var rmu sync.Mutex
 
@@ -479,9 +527,13 @@ func (s *PickCopyService) StartCopy(req JobRequest) error {
 		ev := DoneEvent{
 			Copied: res.Copied, Skipped: res.Skipped, Failed: res.Failed, Canceled: res.Canceled,
 			Record: record, Seconds: int(time.Since(start).Seconds()),
+			Aborted: res.Aborted, NotAttempted: res.NotAttempted,
 		}
 		if err != nil && !errors.Is(err, context.Canceled) {
 			ev.Error = err.Error()
+		}
+		if ev.Aborted != "" {
+			s.logc("ERROR", "PC-2002", "Copy aborted: %s. %d copied, %d skipped, %d failed, %d not attempted.", ev.Aborted, ev.Copied, ev.Skipped, ev.Failed, ev.NotAttempted)
 		}
 		switch {
 		case ev.Canceled:
@@ -528,6 +580,29 @@ func (s *PickCopyService) SaveMissing() (string, error) {
 		return "", err
 	}
 	s.logf("Saved missing list (%d names): %s", len(names), p)
+	return p, nil
+}
+
+// ExportLogs bundles every retained local log into one zip the user can email us.
+// Local only: nothing is ever sent anywhere by the app itself.
+func (s *PickCopyService) ExportLogs() (string, error) {
+	if s.lg == nil {
+		return "", errors.New("logging is not running")
+	}
+	app := application.Get()
+	p, err := app.Dialog.SaveFile().
+		SetFilename("PickCopy-logs-"+time.Now().Format("2006-01-02")+".zip").
+		AddFilter("Zip archive (*.zip)", "*.zip").
+		PromptForSingleSelection()
+	if err != nil || p == "" {
+		return "", nil
+	}
+	n, err := s.lg.ExportZip(p)
+	if err != nil {
+		s.logc("ERROR", "PC-4001", "log export failed: %s", err)
+		return "", err
+	}
+	s.logf("Exported %d log files to %s (send this file when reporting a problem)", n, p)
 	return p, nil
 }
 

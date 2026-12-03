@@ -1,8 +1,6 @@
 # PickCopy v4 private Windows qualification: v3 checks + guided tour and Tamil i18n screenshots via CDP: test, build, NSIS installer, silent install, launch, uninstall. No release, no artifacts upload of binaries, no secrets.
-name: PickCopy v4 Windows check (private)
+name: PickCopy v4 Windows check 
 on:
-  push:
-    branches: [qualification/pickcopy-v4-tour-i18n-7-20261130]
   workflow_dispatch:
 permissions:
   contents: read
@@ -27,6 +25,8 @@ jobs:
           go version
           $env:CGO_ENABLED='1'; go test -race -count=1 ./core
           if($LASTEXITCODE -ne 0){throw 'go test -race'}
+          go test -count=1 ./cmd/pickcopy
+          if($LASTEXITCODE -ne 0){throw 'go test cmd/pickcopy'}
           go vet ./cmd/pickcopy
           if($LASTEXITCODE -ne 0){throw 'go vet'}
       - name: Build PickCopy.exe

@@ -11,7 +11,7 @@ const STEPS = [
   { view: 'home', sel: '.card.opts', t: 'tour.s5.t', b: 'tour.s5.b' },
   { view: 'home', sel: '#btn-preview', t: 'tour.s6.t', b: 'tour.s6.b' },
   { view: 'home', sel: '.tiles', t: 'tour.s7.t', b: 'tour.s7.b' },
-  { view: 'home', sel: '.bottom', t: 'tour.s8.t', b: 'tour.s8.b' },
+  { view: 'home', sel: '.prog', t: 'tour.s8.t', b: 'tour.s8.b' },
   { view: 'home', sel: '#btn-copy', t: 'tour.s9.t', b: 'tour.s9.b' },
   { view: 'settings', sel: '#v-settings .card', t: 'tour.s10.t', b: 'tour.s10.b' },
 ];

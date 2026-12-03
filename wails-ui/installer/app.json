@@ -1,0 +1,18 @@
+{
+  "AppName": "PickCopy",
+  "AppExe": "PickCopy.exe",
+  "Company": "PickCopy",
+  "Copyright": "PickCopy",
+  "Version": "1.01",
+  "Version4": "1.1.0.0",
+  "InstallScope": "user",
+  "Icon": "icon.ico",
+  "Brand": "LAKSHAN DEVSTUDIO",
+  "Tagline": "Copies the original photos your client picked. Nothing is ever overwritten.",
+  "Chips": [
+    "Never overwrites",
+    "Preview before copy",
+    "Fully local, no cloud"
+  ],
+  "Credit": "Inspired by Sanjay Kumar Swami's Studio Helper Software"
+}

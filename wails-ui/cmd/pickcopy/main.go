@@ -12,6 +12,9 @@ import (
 //go:embed frontend
 var assets embed.FS
 
+//go:embed appicon.png
+var appIcon []byte
+
 func main() {
 	svc := NewPickCopyService()
 
@@ -23,6 +26,7 @@ func main() {
 	app := application.New(application.Options{
 		Name:        "PickCopy",
 		Description: "Copies the original photos your client picked.",
+		Icon:        appIcon,
 		Services:    []application.Service{application.NewService(svc)},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(sub),

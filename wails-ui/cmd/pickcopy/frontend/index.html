@@ -122,7 +122,6 @@
         </div>
 
         <div class="bottom">
-          <div class="logbox"><h3><svg class="i"><use href="#i-list"/></svg><span data-i18n="log.title">Application Log</span></h3><div id="log"></div></div>
           <div class="acts">
             <button class="btn lockable" id="btn-missing" disabled><svg class="i"><use href="#i-save"/></svg><span data-i18n="btn.missing">Save missing list...</span></button>
             <button class="btn primary" id="btn-copy" disabled><svg class="i"><use href="#i-copy"/></svg><span data-i18n="btn.copy">Copy files</span></button>
@@ -139,25 +138,25 @@
         <p class="note" data-i18n="settings.note">All optional. Starting folders are filled in when PickCopy starts. A new log folder applies from the next start.</p>
         <div class="frow"><label for="s-lang" data-i18n="settings.lang">Language:</label><select id="s-lang" class="lockable"><option value="en">English</option><option value="ta">தமிழ்</option></select><span></span></div>
         <div id="s-form"></div>
+        <div class="frow"><label for="s-crash" data-i18n="settings.crash">Crash reports:</label><span><input type="checkbox" id="s-crash"> <span data-i18n="settings.crashon">send them to the developer (optional, off by default)</span></span><span></span></div>
+        <div class="frow" id="s-crashdsnrow" hidden><label for="s-crashdsn" data-i18n="settings.crashdsn">Report server:</label><input id="s-crashdsn" placeholder="https://key@host/1"><span></span></div>
+        <p class="note" data-i18n="settings.crashnote">Off by default. When on, crash details (the error, app version, Windows version - never your photos) leave this PC and go to the developer's error tracker. Local logs stay on this PC either way.</p>
         <div class="end"><button class="btn primary" id="s-save" data-i18n="settings.save">Save</button></div>
         <p class="note" id="s-note"></p>
+        <div class="logcard"><div class="logbar"><h3><svg class="i"><use href="#i-list"/></svg><span data-i18n="log.title">Application Log</span></h3><span class="sp"></span><button class="btn" id="log-copy" type="button">Copy log</button><button class="btn" id="log-clear" type="button">Clear view</button></div><div class="logbox"><div id="log"></div></div><p class="note">Every line here is also saved automatically to the log file in your Logs folder (Documents\PickCopy\Logs by default). Clear view only empties this box, never the file.</p></div>
       </div>
     </section>
 
     <!-- HELP -->
     <section id="v-help" class="pad" hidden>
       <h2 class="vt" data-i18n="help.title">Help</h2>
-      <div class="card"><button class="btn primary" id="b-tour"><svg class="i"><use href="#i-help"/></svg><span data-i18n="help.tour">Guided tour</span></button></div>
-      <div class="card help">
-        <ol>
-          <li data-i18n="help.step1">Choose the Originals folder: the folder that holds every photo.</li>
-          <li data-i18n="help.step2">Choose the Client Selection: a folder of picked JPGs, or use Paste names / Load list (.txt or .csv, one name per line).</li>
-          <li data-i18n="help.step3">Choose the Copy To folder, then select Preview.</li>
-          <li data-i18n="help.step4">Check Matched, Not found and Renamed, then select Copy files. Nothing is overwritten: a name that already exists gets (2) added.</li>
-        </ol>
-        <p data-i18n="help.drop">Drop a folder on the Originals or Client Selection box, or a .txt / .csv list anywhere. A drop never sets the Copy To folder.</p>
-        <p><span data-i18n="help.log">This session's log:</span> <code id="h-log">&mdash;</code></p>
+      <div class="card"><button class="btn primary" id="b-tour"><svg class="i"><use href="#i-help"/></svg><span data-i18n="help.tour">Guided tour</span></button> <button class="btn" id="b-export-logs"><svg class="i"><use href="#i-save"/></svg><span data-i18n="help.export">Export logs...</span></button> <button class="btn" id="b-check-update"><svg class="i"><use href="#i-save"/></svg><span data-i18n="help.update">Check for updates</span></button></div>
+      <div class="card" id="kb-card"></div>
+      <div class="card helpwrap">
+        <nav class="helpnav" aria-label="Help topics"></nav>
+        <div class="helpbody" tabindex="0"></div>
       </div>
+      <p class="helplog"><span data-i18n="help.log">This session's log:</span> <code id="h-log">&mdash;</code></p>
     </section>
   </main>
 </div>
