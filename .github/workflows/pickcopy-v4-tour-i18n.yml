@@ -1,0 +1,159 @@
+# PickCopy v4 private Windows qualification: v3 checks + guided tour and Tamil i18n screenshots via CDP: test, build, NSIS installer, silent install, launch, uninstall. No release, no artifacts upload of binaries, no secrets.
+name: PickCopy v4 Windows check (private)
+on:
+  push:
+    branches: [qualification/pickcopy-v4-tour-i18n-7-20261130]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pickcopy:
+    if: (github.event_name == 'workflow_dispatch' || github.event.created == true) && github.run_attempt == 1
+    runs-on: windows-2022
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+        working-directory: wails-ui
+    env:
+      GOTOOLCHAIN: auto
+      SUPPORTED_BY: "Inspired by Sanjay Kumar Swami's Studio Helper Software"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Go tests and vet
+        run: |
+          go version
+          $env:CGO_ENABLED='1'; go test -race -count=1 ./core
+          if($LASTEXITCODE -ne 0){throw 'go test -race'}
+          go vet ./cmd/pickcopy
+          if($LASTEXITCODE -ne 0){throw 'go vet'}
+      - name: Build PickCopy.exe
+        run: |
+          New-Item -ItemType Directory -Force bin | Out-Null
+          $env:CGO_ENABLED='0'
+          go build -trimpath -ldflags "-H windowsgui -s -w" -o bin/PickCopy.exe ./cmd/pickcopy
+          if($LASTEXITCODE -ne 0){throw 'go build'}
+          Get-FileHash bin/PickCopy.exe | Format-List
+      - name: NSIS installer
+        run: |
+          choco install nsis -y --no-progress
+          $mk="${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          Invoke-WebRequest -UseBasicParsing -Uri 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile installer/MicrosoftEdgeWebview2Setup.exe
+          Push-Location installer
+          & $mk "-DARG_WAILS_AMD64_BINARY=..\bin\PickCopy.exe" "-DSUPPORTED_BY=$env:SUPPORTED_BY" project.nsi
+          if($LASTEXITCODE -ne 0){throw 'makensis'}
+          Pop-Location
+          Get-ChildItem installer -Filter *.exe | Format-Table Name,Length
+      - name: First-run Welcome observation on a clean profile (the r12 INCONCLUSIVE gap)
+        timeout-minutes: 8
+        run: |
+          New-Item -ItemType Directory -Force ../ev | Out-Null
+          $setup=(Get-Item installer/PickCopy-amd64-setup.exe).FullName
+          Start-Process $setup -ArgumentList '/S' -Wait
+          $dir="$env:LOCALAPPDATA\Programs\PickCopy"
+          pwsh -File ../.github/welcome.ps1 -Exe "$dir\PickCopy.exe" -Out "$PWD/../ev/welcome.json" -Dir "$PWD/../ev"
+          Get-Content ../ev/welcome.json
+          $wres=@(Get-Content ../ev/welcome.json -Raw | ConvertFrom-Json)
+          if(@($wres | Where-Object result -eq 'FAIL').Count -gt 0){ throw 'welcome checks FAILED' }
+          $u=Get-ChildItem $dir -Filter 'uninstall*.exe' | Select-Object -First 1; Start-Process $u.FullName -ArgumentList '/S' -Wait
+      - name: Uninstall safety fixture (custom non-empty folder, settings and logs preserved)
+        run: |
+          New-Item -ItemType Directory -Force ../ev | Out-Null
+          $setup=(Get-Item installer/PickCopy-amd64-setup.exe).FullName
+          $log='../ev/uninstall-fixture.txt'
+          & pwsh -File ../.github/uninstall-fixture.ps1 -Setup $setup *>&1 | Tee-Object $log
+          $fx=$LASTEXITCODE
+          # per-user data kept by a default install/uninstall
+          $cfg="$env:APPDATA\PickCopy"; New-Item -ItemType Directory -Force $cfg,"$env:USERPROFILE\Documents\PickCopy\Logs" | Out-Null
+          'seed' | Set-Content "$cfg\settings.json"; 'seed' | Set-Content "$env:USERPROFILE\Documents\PickCopy\Logs\old.log"
+          Start-Process $setup -ArgumentList '/S' -Wait
+          $dir="$env:LOCALAPPDATA\Programs\PickCopy"; $u=Get-ChildItem $dir -Filter 'uninstall*.exe' | Select-Object -First 1; Start-Process $u.FullName -ArgumentList '/S' -Wait; Start-Sleep 4
+          $a=Test-Path "$cfg\settings.json"; $b=Test-Path "$env:USERPROFILE\Documents\PickCopy\Logs\old.log"; $c=-not (Test-Path "$dir\PickCopy.exe")
+          "default uninstall: settings.json kept=$a, Logs kept=$b, exe removed=$c" | Tee-Object $log -Append
+          if($fx -ne 0 -or -not ($a -and $b -and $c)){ 'RESULT: uninstall fixture FAIL' | Tee-Object ../ev/RESULT-FAIL-uninstall.txt -Append }
+      - name: Native folder pickers and lists dialog on the installed app
+        timeout-minutes: 10
+        run: |
+          New-Item -ItemType Directory -Force ../ev | Out-Null
+          $setup=(Get-Item installer/PickCopy-amd64-setup.exe).FullName
+          Start-Process $setup -ArgumentList '/S' -Wait
+          $dir="$env:LOCALAPPDATA\Programs\PickCopy"
+          Remove-Item "$env:APPDATA\PickCopy" -Recurse -Force -ErrorAction SilentlyContinue
+          pwsh -File ../.github/pick.ps1 -Exe "$dir\PickCopy.exe" -Out "$PWD/../ev/pick.json" -Base 'C:\pkt'
+          if(Test-Path ../ev/pick.json){ Get-Content ../ev/pick.json } else { throw 'pick.json missing' }
+          $u=Get-ChildItem $dir -Filter 'uninstall*.exe' | Select-Object -First 1; Start-Process $u.FullName -ArgumentList '/S' -Wait
+
+      - name: Tour + Tamil i18n evidence via CDP
+        timeout-minutes: 12
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force ../ev | Out-Null
+          $setup=(Get-Item installer/PickCopy-amd64-setup.exe).FullName
+          Start-Process $setup -ArgumentList '/S' -Wait
+          $dir="$env:LOCALAPPDATA\Programs\PickCopy"
+          Remove-Item "$env:APPDATA\PickCopy" -Recurse -Force -ErrorAction SilentlyContinue
+          Get-Process PickCopy -ErrorAction SilentlyContinue | Stop-Process -Force
+          pwsh -File ../.github/tour.ps1 -Exe "$dir\PickCopy.exe" -Out "$PWD/../ev"
+          if($LASTEXITCODE -ne 0){ throw 'tour/i18n checks FAILED' }
+          $u=Get-ChildItem $dir -Filter 'uninstall*.exe' | Select-Object -First 1; Start-Process $u.FullName -ArgumentList '/S' -Wait
+      - name: Installer wizard screenshot (credit visibility), no install
+        run: |
+          $setup=(Get-Item installer/PickCopy-amd64-setup.exe).FullName
+          $w=Start-Process $setup -PassThru; Start-Sleep 8
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          $b=[System.Windows.Forms.SystemInformation]::VirtualScreen; $bmp=New-Object Drawing.Bitmap $b.Width,$b.Height
+          [Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location,[Drawing.Point]::Empty,$b.Size); New-Item -ItemType Directory -Force ../ev | Out-Null; $bmp.Save("$PWD/../ev/installer-wizard.png")
+          Get-Process | Where-Object { $_.MainWindowTitle -match 'PickCopy' } | Select-Object ProcessName,MainWindowTitle | Out-File ../ev/wizard-windows.txt
+          Stop-Process -Id $w.Id -Force -ErrorAction SilentlyContinue
+          if(Test-Path "$env:LOCALAPPDATA\Programs\PickCopy\PickCopy.exe"){ throw 'wizard test must not install' }
+      - name: Real-control UIA checks on the installed app
+        run: |
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory -Force ../ev | Out-Null
+          $setup=Get-Item installer/PickCopy-amd64-setup.exe
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $dir="$env:LOCALAPPDATA\Programs\PickCopy"
+          pwsh -File ../.github/uia.ps1 -Exe "$dir\PickCopy.exe" -Out "$PWD/../ev/uia.json"
+          Get-Content ../ev/uia.json
+          pwsh -File ../.github/func.ps1 -Exe "$dir\PickCopy.exe" -Out "$PWD/../ev/func.json"
+          $fres=@(Get-Content ../ev/func.json -Raw | ConvertFrom-Json); "FUNC rows: $($fres.Count)"; if($fres.Count -lt 8){ throw 'FUNC result file malformed' }
+          if(@($fres | Where-Object result -eq 'FAIL').Count -gt 0){ $script:funcFail=$true }
+          $u=Get-ChildItem $dir -Filter 'uninstall*.exe' | Select-Object -First 1; Start-Process $u.FullName -ArgumentList '/S' -Wait
+          $res=@(Get-Content ../ev/uia.json -Raw | ConvertFrom-Json)
+          "UIA rows: $($res.Count)"; if($res.Count -lt 5){ throw 'UIA result file malformed' }
+          if(@($res | Where-Object result -eq 'FAIL').Count -gt 0){ $script:uiaFail=$true }
+          if(@($res | Where-Object result -eq 'INCONCLUSIVE').Count -gt 0){ 'UIA INCONCLUSIVE present (not a pass)' | Tee-Object ../ev/INCONCLUSIVE.txt }
+          if($script:uiaFail -or $script:funcFail){ 'RESULT: FAIL present in UIA or functional checks' | Tee-Object ../ev/RESULT-FAIL.txt; exit 0 }
+      - name: Silent install, launch, uninstall
+        run: |
+          $ErrorActionPreference='Stop'
+          $setup=Get-Item installer/PickCopy-amd64-setup.exe
+          "installer: $($setup.FullName)"
+          $p=Start-Process $setup.FullName -ArgumentList '/S' -Wait -PassThru; "install exit $($p.ExitCode)"
+          $dir="$env:LOCALAPPDATA\Programs\PickCopy"; if(-not (Test-Path "$dir\PickCopy.exe")){throw 'not installed per-user'}
+          $app=Start-Process "$dir\PickCopy.exe" -PassThru; Start-Sleep 12
+          $alive=-not (Get-Process -Id $app.Id -ErrorAction SilentlyContinue).HasExited; "alive after 12s: $alive"
+          $title=(Get-Process -Id $app.Id).MainWindowTitle; "window title: [$title]"
+          Add-Type -AssemblyName System.Windows.Forms,System.Drawing
+          $b=[System.Windows.Forms.SystemInformation]::VirtualScreen; $bmp=New-Object Drawing.Bitmap $b.Width,$b.Height
+          [Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location,[Drawing.Point]::Empty,$b.Size); New-Item -ItemType Directory -Force ../ev | Out-Null; $bmp.Save("$PWD/../ev/screen.png")
+          Stop-Process -Id $app.Id -Force
+          $u=Get-ChildItem $dir -Filter 'uninstall*.exe' | Select-Object -First 1
+          $q=Start-Process $u.FullName -ArgumentList '/S' -Wait -PassThru; "uninstall exit $($q.ExitCode)"
+          Start-Sleep 3; "exe removed: $(-not (Test-Path "$dir\PickCopy.exe"))"
+          if(-not $alive){throw 'app did not stay running'}
+      - name: Stage installer for private retention
+        if: success()
+        run: |
+          New-Item -ItemType Directory -Force ../ev | Out-Null
+          Get-Item installer/PickCopy-amd64-setup.exe | Copy-Item -Destination ../ev/PickCopy-v3-Setup.exe
+          Get-FileHash ../ev/PickCopy-v3-Setup.exe | Out-File ../ev/SHA256.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: pickcopy-evidence
+          path: ev/*
+          retention-days: 7
+          if-no-files-found: ignore

@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PickCopy</title>
+<!-- UNVERIFIED: lets generated bindings that import "@wailsio/runtime" work without a bundler -->
+<script type="importmap">{"imports":{"@wailsio/runtime":"/wails/runtime.js"}}</script>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h8M16 6h4M4 12h2M10 12h10M4 18h10M18 18h2"/><circle cx="14" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.7.4-1 .9-1 1.7M12 17h.01"/></symbol>
+  <symbol id="i-exit" viewBox="0 0 24 24"><path d="M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M16 8l4 4-4 4M20 12H9"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 24 24"><path d="M9 4h6v3H9zM7 5H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-1"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4v16l13-8z"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6"/><circle cx="16" cy="9" r="1.2"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5h.01"/></symbol>
+  <symbol id="i-swap" viewBox="0 0 24 24"><path d="M7 7h13M16 3l4 4-4 4M17 17H4M8 13l-4 4 4 4"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><path d="M9 9h11v11H9zM5 15V5h10"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></symbol>
+  <symbol id="i-photo" viewBox="0 0 48 48"><rect x="5" y="9" width="38" height="30" rx="5" fill="none" stroke="currentColor" stroke-width="3"/><path d="M5 33l10-10 8 8 6-6 14 14" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="32" cy="19" r="3" fill="currentColor"/></symbol>
+</svg>
+
+<div id="fauxbar" hidden><span>PickCopy</span><span class="sp"></span><em>Browser preview with a stub backend. The real window has native title-bar buttons.</em></div>
+
+
+<div id="menubar">
+  <button type="button" class="mi" id="mi-file" aria-haspopup="menu" aria-expanded="false" data-i18n="menu.file">File</button>
+  <button type="button" class="mi" id="mi-settings" data-i18n="menu.settings">Settings</button>
+  <button type="button" class="mi" id="mi-help" data-i18n="menu.help">Help</button>
+  <button type="button" class="mi" id="mi-about" data-i18n="menu.about">About</button>
+  <div class="menu" id="m-file" role="menu" aria-label="File" hidden>
+    <button type="button" class="mx" role="menuitem" data-act="orig" data-i18n="file.orig">Choose Originals folder...</button>
+    <button type="button" class="mx" role="menuitem" data-act="client" data-i18n="file.client">Choose Client selection folder...</button>
+    <button type="button" class="mx" role="menuitem" data-act="out" data-i18n="file.out">Choose Copy To folder...</button>
+    <hr>
+    <button type="button" class="mx" role="menuitem" data-act="paste" data-i18n="file.paste">Paste names...</button>
+    <button type="button" class="mx" role="menuitem" data-act="list" data-i18n="file.list">Load list...</button>
+    <button type="button" class="mx" role="menuitem" data-act="lists" data-i18n="file.lists">View lists...</button>
+    <button type="button" class="mx" role="menuitem" data-act="missing" data-i18n="file.missing">Save missing list...</button>
+    <button type="button" class="mx" role="menuitem" data-act="reset" data-i18n="file.reset">Reset</button>
+    <hr>
+    <button type="button" class="mx" role="menuitem" data-act="exit" data-i18n="file.exit">Exit</button>
+  </div>
+</div>
+
+<div id="shell">
+  <aside id="side">
+    <button type="button" class="nav on" data-view="home" aria-current="page"><svg class="i"><use href="#i-home"/></svg><span data-i18n="nav.home">Home</span></button>
+    <button type="button" class="nav" id="nav-settings" data-view="settings"><svg class="i"><use href="#i-sliders"/></svg><span data-i18n="nav.settings">Settings</span></button>
+    <button type="button" class="nav" data-act="about"><svg class="i"><use href="#i-info"/></svg><span data-i18n="nav.about">About</span></button>
+    <button type="button" class="nav" id="nav-help" data-view="help"><svg class="i"><use href="#i-help"/></svg><span data-i18n="nav.help">Help</span></button>
+    <div class="sp"></div>
+    <hr>
+    <button type="button" class="nav" data-act="exit"><svg class="i"><use href="#i-exit"/></svg><span data-i18n="nav.exit">Exit</span></button>
+  </aside>
+
+  <main id="main">
+    <!-- HOME -->
+    <section id="v-home">
+
+      <div class="banner">
+        <svg class="logo"><use href="#i-photo"/></svg>
+        <div><h1>PickCopy</h1><p><span data-i18n="banner.tag1">Select</span> <span>&bull;</span> <span data-i18n="banner.tag2">Preview</span> <span>&bull;</span> <span data-i18n="banner.tag3">Copy</span></p></div>
+      </div>
+      <div class="pad">
+        <div class="card">
+          <h2><svg class="i ico-folder"><use href="#i-folder"/></svg><span data-i18n="home.folders">Folder Selection</span></h2>
+          <div class="frow"><label data-i18n="label.orig">Originals Folder:</label>
+            <div class="field" id="drop-originals" data-file-drop-target><input id="f-orig" readonly></div>
+            <button class="btn lockable" data-pick="orig"><svg class="i"><use href="#i-folder"/></svg><span data-i18n="btn.browse">Browse</span></button></div>
+          <div class="frow"><label data-i18n="label.client">Client Selection:</label>
+            <div class="field" id="drop-client" data-file-drop-target><input id="f-client" readonly><span class="suf" id="s-client"></span></div>
+            <button class="btn lockable" data-pick="client"><svg class="i"><use href="#i-folder"/></svg><span data-i18n="btn.browse">Browse</span></button></div>
+          <div class="frow sub"><label></label>
+            <div class="btns"><button class="btn lockable" id="b-paste"><svg class="i"><use href="#i-clip"/></svg><span data-i18n="btn.paste">Paste names...</span></button>
+            <button class="btn lockable" id="b-list"><svg class="i"><use href="#i-list"/></svg><span data-i18n="btn.list">Load list...</span></button>
+            <button class="btn lockable" id="b-reset" style="margin-left:auto"><svg class="i"><use href="#i-swap"/></svg><span data-i18n="btn.reset">Reset</span></button></div></div>
+          <div class="frow"><label data-i18n="label.out">Copy To Folder:</label>
+            <div class="field" id="drop-copyto" data-file-drop-target><input id="f-out" readonly></div>
+            <button class="btn lockable" data-pick="out"><svg class="i"><use href="#i-folder"/></svg><span data-i18n="btn.browse">Browse</span></button></div>
+        </div>
+
+        <div class="card opts">
+          <h2><svg class="i ico-acc"><use href="#i-sliders"/></svg><span data-i18n="home.options">Options</span></h2>
+          <div class="ogrid">
+            <div class="og"><span class="lab" data-i18n="opt.types">File Types:</span>
+              <label class="ck"><input type="radio" name="ft" value="all" checked class="lockable"><span data-i18n="opt.all">All</span></label>
+              <label class="ck"><input type="radio" name="ft" value="raw" class="lockable"><span data-i18n="opt.raw">RAW only</span></label>
+              <label class="ck"><input type="radio" name="ft" value="jpg" class="lockable"><span data-i18n="opt.jpg">JPG only</span></label></div>
+            <div class="og col"><label class="ck"><input type="checkbox" id="o-ci" checked class="lockable"><span data-i18n="opt.ci">Ignore case</span></label>
+              <label class="ck"><input type="checkbox" id="o-keep" checked class="lockable"><span data-i18n="opt.keep">Keep sub-folders</span></label></div>
+            <div class="og col"><label class="ck"><input type="checkbox" id="o-size" class="lockable"><span data-i18n="opt.size">Verify size after copy</span></label>
+              <label class="ck"><input type="checkbox" id="o-sum" class="lockable"><span data-i18n="opt.sum">Verify checksum (slower)</span></label>
+
+              <label class="ck"><input type="checkbox" id="o-dated" checked class="lockable"><span data-i18n="opt.dated">Put copies in a dated sub-folder</span></label></div>
+          </div>
+        </div>
+
+        <div class="prow">
+          <button class="btn primary" id="btn-preview"><svg class="i fill"><use href="#i-play"/></svg><span data-i18n="btn.preview">Preview</span></button>
+          <div class="hint" id="hint"><svg class="i ico-acc"><use href="#i-info"/></svg><span id="hint-t" data-i18n="hint.idle">Select all three locations to preview matches.</span></div>
+        </div>
+
+        <div class="tiles">
+          <div class="tile"><svg class="i ico-acc big"><use href="#i-image"/></svg><div><b id="t-match">0</b><span data-i18n="tile.matched">Matched</span></div></div>
+          <div class="tile"><svg class="i ico-red big"><use href="#i-alert"/></svg><div><b id="t-miss">0</b><span data-i18n="tile.miss">Not found</span></div></div>
+          <div class="tile"><svg class="i ico-acc big"><use href="#i-swap"/></svg><div><b id="t-ren">0</b><span data-i18n="tile.ren">Renamed</span></div></div>
+          <button class="btn tile-btn" id="btn-lists" disabled><svg class="i"><use href="#i-list"/></svg><span data-i18n="btn.lists">View lists...</span></button>
+        </div>
+
+        <div class="prog">
+          <div class="ph"><span data-i18n="prog.label">Progress</span><span id="pct">0%</span></div>
+          <div class="pbar"><div class="track"><div class="fill" id="fill"></div></div>
+            <button class="btn" id="btn-stop" disabled><svg class="i fill"><use href="#i-stop"/></svg><span data-i18n="btn.stop">Stop</span></button></div>
+          <div class="pinfo"><span id="cur" data-i18n="prog.current">Current file: &mdash;</span><span id="eta" data-i18n="prog.eta">Time left: &mdash;</span></div>
+        </div>
+
+        <div class="bottom">
+          <div class="logbox"><h3><svg class="i"><use href="#i-list"/></svg><span data-i18n="log.title">Application Log</span></h3><div id="log"></div></div>
+          <div class="acts">
+            <button class="btn lockable" id="btn-missing" disabled><svg class="i"><use href="#i-save"/></svg><span data-i18n="btn.missing">Save missing list...</span></button>
+            <button class="btn primary" id="btn-copy" disabled><svg class="i"><use href="#i-copy"/></svg><span data-i18n="btn.copy">Copy files</span></button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+
+    <!-- SETTINGS -->
+    <section id="v-settings" class="pad" hidden>
+      <h2 class="vt" data-i18n="settings.title">Settings</h2>
+      <div class="card">
+        <p class="note" data-i18n="settings.note">All optional. Starting folders are filled in when PickCopy starts. A new log folder applies from the next start.</p>
+        <div class="frow"><label for="s-lang" data-i18n="settings.lang">Language:</label><select id="s-lang" class="lockable"><option value="en">English</option><option value="ta">தமிழ்</option></select><span></span></div>
+        <div id="s-form"></div>
+        <div class="end"><button class="btn primary" id="s-save" data-i18n="settings.save">Save</button></div>
+        <p class="note" id="s-note"></p>
+      </div>
+    </section>
+
+    <!-- HELP -->
+    <section id="v-help" class="pad" hidden>
+      <h2 class="vt" data-i18n="help.title">Help</h2>
+      <div class="card"><button class="btn primary" id="b-tour"><svg class="i"><use href="#i-help"/></svg><span data-i18n="help.tour">Guided tour</span></button></div>
+      <div class="card help">
+        <ol>
+          <li data-i18n="help.step1">Choose the Originals folder: the folder that holds every photo.</li>
+          <li data-i18n="help.step2">Choose the Client Selection: a folder of picked JPGs, or use Paste names / Load list (.txt or .csv, one name per line).</li>
+          <li data-i18n="help.step3">Choose the Copy To folder, then select Preview.</li>
+          <li data-i18n="help.step4">Check Matched, Not found and Renamed, then select Copy files. Nothing is overwritten: a name that already exists gets (2) added.</li>
+        </ol>
+        <p data-i18n="help.drop">Drop a folder on the Originals or Client Selection box, or a .txt / .csv list anywhere. A drop never sets the Copy To folder.</p>
+        <p><span data-i18n="help.log">This session's log:</span> <code id="h-log">&mdash;</code></p>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- DIALOGS -->
+<dialog id="dlg-about" class="dlg small">
+  <svg class="logo"><use href="#i-photo"/></svg>
+  <h2>PickCopy</h2>
+
+  <p class="muted"><span data-i18n="about.version">Version</span> <span id="ver"></span></p>
+  <p data-i18n="about.tag">Copies the original photos your client picked. Nothing is ever overwritten.</p>
+  <div class="end"><button class="btn primary" id="about-ok" data-i18n="dlg.ok">OK</button></div>
+</dialog>
+
+<dialog id="dlg-lists" class="dlg wide" aria-labelledby="ls-title">
+  <h2 id="ls-title" data-i18n="lists.title">Preview lists</h2>
+  <p class="muted" id="ls-sum"></p>
+  <div class="lcols">
+    <section><h3 id="ls-h1">Selected names</h3><ul id="ls-names" class="lst" tabindex="0"></ul></section>
+    <section><h3 id="ls-h3">All scanned files</h3><ul id="ls-all" class="lst" tabindex="0"></ul></section>
+    <section><h3 id="ls-h2">Files to copy</h3><ul id="ls-pairs" class="lst" tabindex="0"></ul></section>
+  </div>
+  <div class="end"><button class="btn primary" id="ls-close" data-i18n="dlg.close">Close</button></div>
+</dialog>
+
+<dialog id="dlg-paste" class="dlg">
+  <h2 data-i18n="paste.title">Paste names</h2>
+  <p class="muted" data-i18n="paste.note">One name per line, or separated by commas.</p>
+  <textarea id="paste-text" rows="10"></textarea>
+  <div class="end"><button class="btn" id="paste-cancel" data-i18n="dlg.cancel">Cancel</button><button class="btn primary" id="paste-ok" data-i18n="dlg.ok">OK</button></div>
+</dialog>
+
+<dialog id="dlg-exit" class="dlg small">
+  <h2 data-i18n="exit.title">Stop and exit?</h2>
+  <p data-i18n="exit.body">A copy is running. Stopping abandons the current file and removes its temporary file. Files already copied stay.</p>
+  <div class="end"><button class="btn primary" id="exit-keep" autofocus data-i18n="exit.keep">Keep copying</button><button class="btn" id="exit-stop" data-i18n="exit.stop">Stop and exit</button></div>
+</dialog>
+
+<dialog id="dlg-welcome" class="dlg">
+  <h2 data-i18n="welcome.title">Welcome to PickCopy</h2>
+  <p class="muted" data-i18n="welcome.note">Everything here is optional. If you skip it, logs go to Documents\PickCopy\Logs and the folders stay empty. You can change all of this later in Settings.</p>
+  <div id="w-form"></div>
+  <div class="end"><button class="btn" id="w-skip" data-i18n="welcome.skip">Skip for now</button><button class="btn primary" id="w-start" data-i18n="welcome.start">Start PickCopy</button></div>
+</dialog>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
