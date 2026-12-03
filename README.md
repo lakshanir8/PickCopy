@@ -10,7 +10,9 @@ A small, free, lightweight Windows 10/11 app for photo studios. It copies the or
 
 Inspired by Sanjay Kumar Swami's Studio Helper Software.
 
-![PickCopy preview](docs/screenshots/preview.png)
+![PickCopy demo: install, pick folders, preview, copy](docs/pickcopy-demo.gif)
+
+*Screen recording of the real app on a Windows test machine: setup wizard, three folders, Preview (8 names matched, 1 not found), Copy files.*
 
 ## What it does
 
@@ -37,7 +39,9 @@ Names are matched by file name, extension ignored. Sub-folders are searched.
 
 Download the setup file from the Windows build artifact (Actions, "PickCopy v4 Windows check"), run it and follow the wizard: Next, Install, Finish. The app starts with an optional Welcome page (log folder and default folders). You can skip it and change everything later in Settings.
 
-![Welcome page](docs/screenshots/welcome.png)
+![Setup wizard](docs/screenshots/welcome.png)
+
+![Preview](docs/screenshots/preview.png)
 
 Tamil interface (Settings, Language):
 
