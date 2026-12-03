@@ -27,11 +27,11 @@ hr{border:0;border-top:1px solid var(--line);margin:6px 0;width:100%}
 .nav.on::before{content:"";position:absolute;left:0;top:10px;width:3px;height:20px;border-radius:2px;background:var(--accent)}
 
 #main{min-width:0;overflow:auto}
-.banner{height:88px;display:flex;align-items:center;gap:16px;padding:0 24px;background:linear-gradient(100deg,#F8FBFF 0%,#EAF3FE 55%,#C9DFF8 100%);border-bottom:1px solid var(--line)}
-.logo{width:48px;height:48px;color:var(--accent)}
-.banner h1{margin:0;font-size:26px;font-weight:600;line-height:30px}
+.banner{display:flex;align-items:center;gap:10px;padding:2px 6px 12px;margin-bottom:6px;border-bottom:1px solid var(--line)}
+.logo{width:34px;height:34px;color:var(--accent);flex:none}
+.banner h1{margin:0;font-size:19px;font-weight:600;line-height:22px}
 
-.banner p{margin:2px 0 0;color:var(--muted);font-size:15px}.banner p span{margin:0 4px}
+.banner p{margin:1px 0 0;color:var(--muted);font-size:11.5px}.banner p span{margin:0 2px}
 .pad{padding:10px 12px;display:flex;flex-direction:column;gap:8px}
 .vt{margin:0 0 4px;font-size:20px;font-weight:600}
 
@@ -106,7 +106,6 @@ button.nav{align-items:center}
 .mi[aria-expanded="true"]{background:#EEF3FA}
 /* short screens (1024x768 minus taskbar): keep Copy files and the log on screen */
 @media (max-height:780px){
- .banner{height:56px;padding:0 20px}.logo{width:36px;height:36px}.banner h1{font-size:21px;line-height:24px}.banner p{font-size:13px;margin:0}
  .pad{padding:6px 10px;gap:6px}.card{padding:8px 12px}.card h2{margin:0 0 3px}
  .frow{margin-top:4px}.frow.sub{margin-top:3px}.field{height:30px}.btn{height:30px}
  .tile{height:44px}.tile b{font-size:18px;line-height:20px}
