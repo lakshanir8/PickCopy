@@ -118,4 +118,4 @@ Special thanks to **Sanjay Kumar Swami** sir, whose Studio Helper software showe
 
 ---
 
-Created and owned by Lakshan I R. Co-developed by lakshanir, from his original idea.
+Copyright (c) 2026 Lakshan I R. Co-developed by lakshanir, from his original idea. Licensed under GPL-3.0.
